@@ -11,7 +11,9 @@ on:
 
 jobs:
   build-android:
-    runs-on: ubuntu-latest
+    # 用 ubuntu-22.04，避免 ubuntu-latest 资源池排队
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -63,6 +65,11 @@ jobs:
 
       - name: Build client
         working-directory: apps/client
+        env:
+          VITE_COLYSEUS_URL: ${{ secrets.SERVER_URL }}
+          VITE_SERVER_URL: ${{ secrets.SERVER_URL }}
+          VITE_WS_URL: ${{ secrets.SERVER_URL }}
+          VITE_GAME_SERVER_URL: ${{ secrets.SERVER_URL }}
         run: pnpm build
 
       - name: Prepare Capacitor Android project
