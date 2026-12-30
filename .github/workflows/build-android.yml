@@ -1,0 +1,101 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'apps/client/**'
+      - 'packages/**'
+      - '.github/workflows/build-android.yml'
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Build shared packages
+        run: pnpm -r --filter "./packages/*" --if-present build
+
+      - name: Write client env from secret
+        working-directory: apps/client
+        env:
+          SERVER_URL: ${{ secrets.SERVER_URL }}
+        run: |
+          if [ -z "$SERVER_URL" ]; then
+            echo "ERROR: SERVER_URL secret is missing"
+            exit 1
+          fi
+
+          printf 'VITE_COLYSEUS_URL=%s\n' "$SERVER_URL" > .env.production
+          printf 'VITE_SERVER_URL=%s\n' "$SERVER_URL" >> .env.production
+          printf 'VITE_WS_URL=%s\n' "$SERVER_URL" >> .env.production
+          printf 'VITE_GAME_SERVER_URL=%s\n' "$SERVER_URL" >> .env.production
+
+      - name: Build client
+        working-directory: apps/client
+        run: pnpm build
+
+      - name: Prepare Capacitor Android project
+        working-directory: apps/client
+        run: |
+          if ! node -e "const p=require('./package.json'); process.exit((p.dependencies && p.dependencies['@capacitor/core']) ? 0 : 1)"; then
+            pnpm add @capacitor/core @capacitor/cli @capacitor/android
+          fi
+
+          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.js ]; then
+            npx cap init "TankTrouble" "com.tanktrouble.game" --web-dir dist
+          fi
+
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+          npx cap sync android
+
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
+            sed -i 's|<application|<application android:usesCleartextTraffic="true"|' "$MANIFEST"
+          fi
+
+      - name: Build APK
+        working-directory: apps/client/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tanktrouble-android-debug
+          path: apps/client/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
