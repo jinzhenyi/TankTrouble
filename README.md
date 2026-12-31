@@ -115,3 +115,4 @@ fly deploy
 玩法灵感：[tank-war.online 文档](https://tank-war.online/tank-war-README.html)（Cocos 增强版）。本项目复刻原版核心 + 联机，MVP 不含道具 / Roguelike。
 
 计划：`docs/superpowers/plans/2026-08-25-tank-trouble-online.md`
+
